@@ -1,7 +1,7 @@
 ---
 title: 05 AES：状态矩阵与模式优先，魔改题要抓 AddRoundKey 前后状态
 date: 2026-10-09T23:05:59+08:00
-lastmod: 2026-10-10T10:49:44+08:00
+lastmod: 2026-11-20T22:03:44+08:00
 ---
 
 # 05 AES：状态矩阵与模式优先，魔改题要抓 AddRoundKey 前后状态
@@ -694,3 +694,95 @@ SP 800-38A Appendix F.2：AES CBC 多块测试向量与模式定义。源码是�
 本次测试日志：C:\Users\Lenovo\.codex\visualizations\2026\10\09\01a120a9-292a-7d12-9579-ff3fb0d8b9ce\aes-des-pure\test-output.txt
 
 Python 支持 --mode ECB/CBC、--iv、--pkcs7；C 支持 ECB/CBC 与 NONE/PKCS7。这些实现的表与控制流可直接用于 CTF 逐轮取证。
+
+## 配套题一：[GWCTF 2019]re3（AES-ECB + SMC）
+
+**文件**：ELF64，main 0x402126。
+
+### main（IDA 9.1 F5）
+
+```c
+void __fastcall __noreturn main(int a1, char **a2, char **a3)
+{
+  char s[40];
+  scanf("%39s", s);
+  if ( strlen(s) != 32 ) { puts("Wrong!"); exit(0); }
+
+  mprotect(&addr_, 0xF000uLL, 7);          // 代码段改 RWX
+  for ( i = 0; i <= 223; ++i )
+    *((_BYTE *)sub_402219 + i) ^= 0x99u;   // SMC
+
+  sub_40207B(&unk_603170);                 // 初始化 AES
+  sub_402219(s);                           // 校验
+}
+```
+
+### 解密后的校验
+
+AES-128-ECB，与 32 字节常量比较：
+
+```text
+key  = CB 8D 49 35 21 B4 7A 4C C1 AE 7E 62 22 92 66 CE
+密文 = BC 0A AD C0 14 7C 5E CC E0 B1 40 BC 9C 51 D5 2B
+       46 B2 B9 43 4D E5 32 4B AD 7F B4 B3 9C DB 4B 5B
+```
+
+### EXP
+
+```python
+from Crypto.Cipher import AES
+key = bytes.fromhex("cb8d493521b47a4cc1ae7e62229266ce")
+ct  = bytes.fromhex("bc0aadc0147c5ecce0b140bc9c51d52b"
+                    "46b2b9434de5324bad7fb4b39cdb4b5b")
+print(AES.new(key, AES.MODE_ECB).decrypt(ct).decode())
+```
+
+**FLAG**：​`flag{924a9ab2163d390410d0a1f670}`
+
+## 配套题二：[SCTF2019]creakme（AES-CBC + SMC）
+
+**文件**：PE32，main 0x402540（SEH + DebugBreak 触发 SMC）。
+
+### 关键点
+
+- `0x4024A0`​ 读 PEB 的 ​`BeingDebugged`​ / ​`NtGlobalFlag` 反调试。
+- `0x402320`​ 找导出表里的 ​`.SCTF`​ 节，命中就 ​`DebugBreak()`，异常处理器里改代码。
+- 之后 ​`0x401D30`​ 处理 ticket，​`0x4020D0` 做 base64 解码。
+
+### AES 参数
+
+```text
+key = "sycloversyclover"
+iv  = "sctfsctfsctfsctf"
+密文 = base64("nKnbHsgqD3aNEB91jB3gEzAr+IklQwT1bSs3+bXpeuo=")
+```
+
+### EXP
+
+```python
+import base64
+from Crypto.Cipher import AES
+from Crypto.Util.Padding import unpad
+
+key = b"sycloversyclover"
+iv  = b"sctfsctfsctfsctf"
+ct  = base64.b64decode("nKnbHsgqD3aNEB91jB3gEzAr+IklQwT1bSs3+bXpeuo=")
+
+print(unpad(AES.new(key, AES.MODE_CBC, iv).decrypt(ct), 16).decode())
+```
+
+**FLAG**：​`sctf{Ae3_C8c_I28_pKcs79ad4}`
+
+## 配套题三：自建 aes_crackme.exe
+
+- `BCryptAES`​ + CBC，key/iv 按 ​`^ 0x5A`​ 混淆：​`"0123456789abcdef"`​ / ​`"fedcba9876543210"`。
+- 密文 ​`61 ea 05 44 50 e1 c2 42 67 88 29 f8 23 c8 18 e8`。
+
+```python
+from Crypto.Cipher import AES
+key = b"0123456789abcdef"; iv = b"fedcba9876543210"
+ct = bytes.fromhex("61ea054450e1c242678829f823c818e8")
+print(AES.new(key, AES.MODE_CBC, iv).decrypt(ct))   # b'Th1sIsAESKey!!!\x00'
+```
+
+**FLAG**：​`flag{aes_cbc_k3y_r3c0v3r3d}`

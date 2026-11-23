@@ -1,7 +1,7 @@
 ---
 title: 01 XOR：最简单但最容易被魔改的异或流
 date: 2026-10-09T23:05:57+08:00
-lastmod: 2026-10-09T23:05:57+08:00
+lastmod: 2026-11-20T22:03:44+08:00
 ---
 
 # 01 XOR：最简单但最容易被魔改的异或流
@@ -83,3 +83,63 @@ if __name__ == "__main__":
 最终校验点：...
 FLAG：...
 ```
+
+![image](assets/image-20261120201010-b0q3k6d.png)
+
+‍
+
+## 配套题：[MRCTF2020]Xor
+
+**文件**：xor.exe（PE32），ImageBase 0x400000，入口 0x401376，main 0x401090。
+
+### 入口链
+
+```asm
+00401376  call 0x40173F        ; __security_init_cookie
+0040137B  jmp  0x4011F4        ; __tmainCRTStartup
+004012E9  call 0x401090        ; main
+```
+
+### main（IDA 9.1 F5）
+
+```c
+int __cdecl main(int argc, const char **argv, const char **envp)
+{
+  unsigned int i;
+
+  sub_401020("Give Me Your Flag String:\n");   // printf
+  sub_401050("%s", byte_4212C0);               // scanf
+  if ( strlen(byte_4212C0) != 27 ) goto LABEL_6;
+
+  for ( i = 0; i < 0x1B; ++i )
+  {
+    if ( ((unsigned __int8)i ^ (unsigned __int8)byte_4212C0[i]) != byte_41EA08[i] )
+      goto LABEL_6;
+  }
+  sub_401020("Right!\n");
+  return 0;
+LABEL_6:
+  sub_401020("Wrong!\n");
+  _loaddll(0);
+  __debugbreak();
+}
+```
+
+### 数据
+
+```asm
+.rdata:0041EA08  db 'M'
+.rdata:0041EA09  db 'SAWB~FXZ:J:`tQJ"N@ bpdd}8g', 0
+```
+
+两行连续，共 27 字节。
+
+### EXP
+
+```python
+table = b"M" + b'SAWB~FXZ:J:`tQJ"N@ bpdd}8g'
+assert len(table) == 27
+print(bytes(c ^ i for i, c in enumerate(table)).decode())
+```
+
+**FLAG**：​`MRCTF{@_R3@1ly_E2_R3verse!}`

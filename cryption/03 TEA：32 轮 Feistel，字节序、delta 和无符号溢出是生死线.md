@@ -1,7 +1,7 @@
 ---
 title: 03 TEA：32 轮 Feistel，字节序、delta 和无符号溢出是生死线
 date: 2026-10-09T23:05:58+08:00
-lastmod: 2026-11-15T21:44:31+08:00
+lastmod: 2026-11-21T14:02:58+08:00
 ---
 
 # 03 TEA：32 轮 Feistel，字节序、delta 和无符号溢出是生死线
@@ -11,6 +11,181 @@ lastmod: 2026-11-15T21:44:31+08:00
 TEA 把 64 位分组拆成 v0/v1 两个 32 位无符号整数，使用 128 位 key 分成四个 32 位字，循环 32 轮；每轮通过移位、加法、异或和 delta 累积更新。
 
 > 看雪式复盘原则：先确认数据边界，再确认算法轮廓；先做可逆最小实验，再对照汇编逐项核对。
+
+tea
+
+from ctypes import *
+
+def encrypt(v, k):  
+    v0, v1 = c_uint32(v[0]), c_uint32(v[1])  
+    delta = 0x9e3779b9  
+    k0, k1, k2, k3 = k[0], k[1], k[2], k[3]
+
+    total = c_uint32(0)  
+    for i in range(32):  
+        total.value += delta  
+        v0.value += ((v1.value<<4) + k0) ^ (v1.value + total.value) ^ ((v1.value>>5) + k1)  
+        v1.value += ((v0.value<<4) + k2) ^ (v0.value + total.value) ^ ((v0.value>>5) + k3)
+
+    return v0.value, v1.value
+
+def decrypt(v, k):  
+    v0, v1 = c_uint32(v[0]), c_uint32(v[1])  
+    delta = 0x9e3779b9  
+    k0, k1, k2, k3 = k[0], k[1], k[2], k[3]
+
+    total = c_uint32(delta * 32)  
+    for i in range(32):  
+        v1.value -= ((v0.value<<4) + k2) ^ (v0.value + total.value) ^ ((v0.value>>5) + k3)  
+        v0.value -= ((v1.value<<4) + k0) ^ (v1.value + total.value) ^ ((v1.value>>5) + k1)  
+        total.value -= delta
+
+    return v0.value, v1.value
+
+# test
+
+if **name** == "__main__":  
+    # 待加密的明文，两个32位整型，即64bit的明文数据  
+    value = [0x12345678, 0x78563412]  
+    # 四个key，每个是32bit，即密钥长度为128bit  
+    key = [0x1, 0x2, 0x3, 0x4]
+
+    print("Data is : ", hex(value[0]), hex(value[1]))  
+    res = encrypt(value, key)  
+    print("Encrypted data is : ", hex(res[0]), hex(res[1]))  
+    res = decrypt(res, key)  
+    print("Decrypted data is : ", hex(res[0]), hex(res[1]))  
+"""  
+Data is :  0x12345678 0x78563412  
+Encrypted data is :  0x9a65a69a 0x67ed00f6  
+Decrypted data is :  0x12345678 0x78563412  
+"""
+
+‍
+
+xtea
+
+`from ctypes import *`
+
+`def encrypt(v, key):
+    v0, v1 = c_uint32(v[0]), c_uint32(v[1])
+    delta = 0x9E3779B9`
+
+`    total = c_uint32(0)
+    for i in range(32):
+        v0.value += (((v1.value << 4) ^ (v1.value >> 5)) + v1.value) ^ (total.value + key[total.value & 3])
+        total.value += delta
+        v1.value += (((v0.value << 4) ^ (v0.value >> 5)) + v0.value) ^ (total.value + key[(total.value>>11) & 3])`
+
+`    return v0.value, v1.value`
+
+`def decrypt(v, key):
+    v0, v1  = c_uint32(v[0]), c_uint32(v[1])
+    delta = 0x9E3779B9`
+
+`    total = c_uint32(delta * 32)
+    for i in range(32):
+        v1.value -= (((v0.value << 4) ^ (v0.value >> 5)) + v0.value) ^ (total.value + key[(total.value>>11) & 3])
+        total.value -= delta
+        v0.value -= (((v1.value << 4) ^ (v1.value >> 5)) + v1.value) ^ (total.value + key[total.value & 3])`
+
+`    return v0.value, v1.value`
+
+# `test`
+
+`if `​**​`name`​**​` == "__main__":
+    # 待加密的明文，两个32位整型，即64bit的明文数据
+    value = [0x12345678, 0x78563412]
+    # 四个key，每个是32bit，即密钥长度为128bit
+    key = [0x1, 0x2, 0x3, 0x4]`
+
+`    print("Data is : ", hex(value[0]), hex(value[1]))
+    res = encrypt(value, key)
+    print("Encrypted data is : ", hex(res[0]), hex(res[1]))
+    res = decrypt(res, key)
+    print("Decrypted data is : ", hex(res[0]), hex(res[1]))
+"""
+Data is :  0x12345678 0x78563412
+Encrypted data is :  0xae685ec7 0x59af4238
+Decrypted data is :  0x12345678 0x78563412
+"""`
+
+‍
+
+xxtea
+
+`from ctypes import *`
+
+`def MX(z, y, total, key, p, e):
+    temp1 = (z.value>>5 ^ y.value<<2) + (y.value>>3 ^ z.value<<4)
+    temp2 = (total.value ^ y.value) + (key[(p&3) ^ e.value] ^ z.value)`
+
+`    return c_uint32(temp1 ^ temp2)`
+
+`def encrypt(n, v, key):
+    delta = 0x9e3779b9
+    rounds = 6 + 52//n`
+
+`    total = c_uint32(0)
+    z = c_uint32(v[n-1])
+    e = c_uint32(0)`
+
+`    while rounds > 0:
+        total.value += delta
+        e.value = (total.value >> 2) & 3
+        for p in range(n-1):
+            y = c_uint32(v[p+1])
+            v[p] = c_uint32(v[p] + MX(z,y,total,key,p,e).value).value
+            z.value = v[p]
+        y = c_uint32(v[0])
+        v[n-1] = c_uint32(v[n-1] + MX(z,y,total,key,n-1,e).value).value
+        z.value = v[n-1]
+        rounds -= 1`
+
+`    return v`
+
+`def decrypt(n, v, key):
+    delta = 0x9e3779b9
+    rounds = 6 + 52//n`
+
+`    total = c_uint32(rounds * delta)
+    y = c_uint32(v[0])
+    e = c_uint32(0)`
+
+`    while rounds > 0:
+        e.value = (total.value >> 2) & 3
+        for p in range(n-1, 0, -1):
+            z = c_uint32(v[p-1])
+            v[p] = c_uint32((v[p] - MX(z,y,total,key,p,e).value)).value
+            y.value = v[p]
+        z = c_uint32(v[n-1])
+        v[0] = c_uint32(v[0] - MX(z,y,total,key,0,e).value).value
+        y.value = v[0]
+        total.value -= delta
+        rounds -= 1`
+
+`    return v`
+
+# `test`
+
+`if `​**​`name`​**​` == "__main__":
+	# 该算法中每次可加密不只64bit的数据，并且加密的轮数由加密数据长度决定
+    v = [0x12345678, 0x78563412]
+    k = [0x1, 0x2, 0x3, 0x4]
+    n = 2`
+
+`    print("Data is : ", hex(v[0]), hex(v[1]))
+    res = encrypt(n, v, k)
+    print("Encrypted data is : ", hex(res[0]), hex(res[1]))
+    res = decrypt(n, res, k)
+    print("Decrypted data is : ", hex(res[0]), hex(res[1]))
+"""
+Data is :  0x12345678 0x78563412
+Encrypted data is :  0xef86c2bb 0x25f31b5e
+Decrypted data is :  0x12345678 0x78563412
+"""`
+
+‍
 
 ## 0x00 先给结论
 
@@ -438,3 +613,98 @@ print(pt)
 # 4) 文档记录
 # 样本 / 变体 / 分组 / 端序 / key 来源 / rounds / delta / 是否套外层 / FLAG
 ```
+
+## 配套题：[GWCTF 2019]xxor
+
+**文件**：ELF64，main 0x400856，TEA 0x400686，比较 0x400770，key 0x601060。
+
+### 入口链
+
+```asm
+004006D0  xor  ebp, ebp
+004006ED  mov  rdi, 0x400856      ; main
+004006F4  call 0x400660           ; __libc_start_main
+```
+
+### main（IDA 9.1 F5）
+
+```c
+__int64 __fastcall main(int a1, char **a2, char **a3)
+{
+  int i, j;
+  __int64 v6[6];   // [rbp-60h] 输入
+  __int64 v7[6];   // [rbp-30h] 加密结果
+
+  puts("Let us play a game?");
+  for ( i = 0; i <= 5; ++i )
+    __isoc99_scanf("%d", (char *)v6 + 4 * i);
+
+  for ( j = 0; j <= 2; ++j )
+  {
+    dword_601078 = v6[j];                 // 低 32 位
+    dword_60107C = HIDWORD(v6[j]);        // 高 32 位
+    sub_400686(&dword_601078, &unk_601060);   // TEA
+    LODWORD(v7[j]) = dword_601078;
+    HIDWORD(v7[j]) = dword_60107C;
+  }
+
+  if ( (unsigned int)sub_400770(v7, a2) != 1 )
+    exit(0);
+  puts("Congratulation!");
+}
+```
+
+### TEA（0x400686，IDA F5）
+
+```c
+v3 = *(_DWORD *)fmt;      // 低字
+v4 = *((_DWORD *)fmt + 1);// 高字
+v5 = 0;
+for ( i = 0; i <= 0x3F; ++i )          // 64 轮
+{
+  v5 += 1166789954;                     // delta
+  v3 += (v4 + v5 + 11) ^ ((v4 << 6) + k[0]) ^ ((v4 >> 9) + k[1]) ^ 0x20;
+  v4 += (v3 + v5 + 20) ^ ((v3 << 6) + k[2]) ^ ((v3 >> 9) + k[3]) ^ 0x10;
+}
+```
+
+key：​`v1[0..3] = {2,2,3,4}`。
+
+### 比较（0x400770，IDA F5）
+
+```c
+if ( a[2] - a[3] == 0x84A236FF
+  && a[3] + a[4] == 0xFA6CB703
+  && a[2] - a[4] == 0x42D731A8
+  && a[0] == 0xDF48EF7E
+  && a[5] == 0x84F30420
+  && a[1] == 0x20CAACF4 )
+```
+
+z3 解出：​`3746099070, 550153460, 3774025685, 1548802262, 2652626477, 2230518816`。
+
+### 解密
+
+```python
+M = 0xFFFFFFFF
+a = [3746099070, 550153460, 3774025685, 1548802262, 2652626477, 2230518816]
+k = [2, 2, 3, 4]
+delta = 1166789954
+for j in range(0, 6, 2):
+    v3, v4 = a[j], a[j+1]
+    s = (delta * 64) & M
+    for _ in range(64):
+        v4 = (v4 - ((v3 + s + 20) ^ ((v3 << 6) + k[2]) ^ ((v3 >> 9) + k[3]) ^ 16)) & M
+        v3 = (v3 - ((v4 + s + 11) ^ ((v4 << 6) + k[0]) ^ ((v4 >> 9) + k[1]) ^ 32)) & M
+        s = (s - delta) & M
+    a[j], a[j+1] = v3, v4
+
+# 注意：每字最高字节为 0，必须用不带前导零的 hex
+print(bytes.fromhex(''.join(f"{x:x}" for x in a)).rstrip(b"\x00").decode())
+```
+
+**FLAG**：​`flag{re_is_great!}`
+
+‍
+
+‍

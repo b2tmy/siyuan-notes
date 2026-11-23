@@ -21,6 +21,7 @@ INCLUDE = [
     "20261115213631-g7hydk1",   # frida_hook
     "20261115221442-yq33vof",   # pwn
     "20261115225204-t1776j6",   # framework
+    "20261123001530-ymvmyly",   # 风控逆向
 ]
 
 
@@ -63,7 +64,11 @@ def main():
         for f in files:
             if f["name"].strip() in ("未命名文档", "Untitled", "untitled"):
                 continue
-            md = api("/api/export/exportMdContent", {"id": f["id"]})["data"]["content"]
+            data = api("/api/export/exportMdContent", {"id": f["id"]}).get("data")
+            if not data:
+                # 索引未就绪或文档损坏时返回 null，跳过而不是整体崩掉
+                continue
+            md = data["content"]
             if body_len(md) < 40:
                 continue
             docs.append((f["name"], md))

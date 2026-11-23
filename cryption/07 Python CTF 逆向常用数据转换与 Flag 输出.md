@@ -1,7 +1,7 @@
 ---
 title: 07 Python CTF 逆向常用数据转换与 Flag 输出
 date: 2026-10-09T23:05:59+08:00
-lastmod: 2026-10-09T23:05:59+08:00
+lastmod: 2026-11-20T22:03:45+08:00
 ---
 
 # 07 Python CTF 逆向常用数据转换与 Flag 输出
@@ -93,3 +93,39 @@ check = ...
 flag = ...
 print(f"FLAG: {flag}")
 ```
+
+## 配套题：[GWCTF 2019]pyre
+
+**文件**：attachment.pyc，magic ​`03 F3 0D 0A`（Python 2.7）。
+
+### 反编译
+
+```bash
+uncompyle6 attachment.pyc
+```
+
+### 逻辑
+
+```python
+code = [0x1f,0x12,0x1d,0x28,0x30,0x34,0x01,0x06,0x14,0x34,0x2c,0x1b,
+        0x55,0x3f,0x6f,0x36,0x2a,0x3a,0x01,0x44,0x3b,0x25,0x13]
+for i in range(len(code)-2, -1, -1):
+    code[i] ^= code[i+1]          # 从倒数第二个往前异或
+for i in range(len(code)):
+    v = code[i] - i
+    print(chr(v) if 0x20 < v < 0x7e else chr(v + 128), end='')
+```
+
+### 逆运算
+
+```python
+code = [0x1f,0x12,0x1d,0x28,0x30,0x34,0x01,0x06,0x14,0x34,0x2c,0x1b,
+        0x55,0x3f,0x6f,0x36,0x2a,0x3a,0x01,0x44,0x3b,0x25,0x13]
+for i in range(len(code)-2, -1, -1):
+    code[i] ^= code[i+1]
+
+print(''.join(chr(code[i]-i) if 0x20 < code[i]-i < 0x7e else chr(code[i]+128-i)
+              for i in range(len(code))))
+```
+
+**FLAG**：​`GWHT{Just_Re_1s_Ha66y!}`

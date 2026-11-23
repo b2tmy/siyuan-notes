@@ -1,7 +1,7 @@
 ---
 title: 04 DES：Feistel、模式、填充与弱密钥
 date: 2026-10-09T23:10:06+08:00
-lastmod: 2026-10-10T10:49:44+08:00
+lastmod: 2026-11-20T22:03:44+08:00
 ---
 
 # 04 DES：Feistel、模式、填充与弱密钥
@@ -690,3 +690,50 @@ SP 800-38A Appendix F.2：AES CBC 多块测试向量与模式定义。源码是�
 本次测试日志：C:\Users\Lenovo\.codex\visualizations\2026\10\09\01a120a9-292a-7d12-9579-ff3fb0d8b9ce\aes-des-pure\test-output.txt
 
 Python 支持 --mode ECB/CBC、--iv、--pkcs7；C 支持 ECB/CBC 与 NONE/PKCS7。这些实现的表与控制流可直接用于 CTF 逐轮取证。
+
+## 配套题：自建 des_crackme.exe
+
+公开题里 DES 逆向较少，用本地靶补一道。
+
+**文件**：des_crackme.exe（PE32），Windows CNG（​`bcrypt.dll`）。
+
+### 定位
+
+导入表：
+
+```text
+BCryptOpenAlgorithmProvider
+BCryptSetProperty
+BCryptGenerateSymmetricKey
+BCryptEncrypt
+```
+
+`BCryptOpenAlgorithmProvider`​ 第一个参数是 ​`BCRYPT_DES_ALGORITHM`​（宽字符串 "DES"），​`BCryptSetProperty`​ 里是 ​`BCRYPT_CHAIN_MODE_CBC`。
+
+### 数据
+
+- key：8 字节，按 ​`^ 0x33`​ 混淆 → ​`"DESkey01"`
+- iv：8 字节，按 ​`^ 0x33`​ 混淆 → ​`"iv123456"`
+- 密文：​`ea be 80 c7 4b 06 b9 df`
+- 输入 8 字节，异或还原后再送 ​`BCryptEncrypt`，与密文比较
+
+### EXP
+
+```python
+from Crypto.Cipher import DES
+
+key = b"DESkey01"
+iv  = b"iv123456"
+ct  = bytes.fromhex("eabe80c74b06b9df")
+
+print(DES.new(key, DES.MODE_CBC, iv).decrypt(ct))
+# b'D3SK3y!!'
+```
+
+**FLAG**：​`flag{des_cbc_k3y_0bfusc4t3d}`
+
+### 坑
+
+- DES key 只有 8 字节（56 位有效），别按 AES 的 16 字节读。
+- CBC 的 IV 参与第一组，IV 错整段错。
+- pycryptodome 默认不做 padding，正好匹配固定长度输入。

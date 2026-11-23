@@ -1,7 +1,7 @@
 ---
 title: 06 SMC：不是一种固定密码，而是自修改代码场景
 date: 2026-10-09T23:05:59+08:00
-lastmod: 2026-10-09T23:05:59+08:00
+lastmod: 2026-11-20T22:03:45+08:00
 ---
 
 # 06 SMC：不是一种固定密码，而是自修改代码场景
@@ -78,3 +78,67 @@ if __name__ == "__main__":
 最终校验点：...
 FLAG：...
 ```
+
+## 配套题：[ACTF新生赛2020]Splendid_MineCraft
+
+**文件**：PE32，main 0x401080。
+
+### main（IDA 9.1 F5）
+
+```c
+int __cdecl main(int argc, const char **argv, const char **envp)
+{
+  char Str1;        // [ebp-44h] 输入
+  char n125;        // [ebp-2Bh] = buf[25]
+  int v17, v19;     // 第一段
+  int v13;          // 第二段
+  char v15[4];      // 第三段
+
+  sub_401020("%s\n", aWelcomeToActfS);
+  sub_401050("%s", &Str1);
+
+  if ( &v11[strlen(&Str1)] - v11 == 26
+    && !strncmp(&Str1, "ACTF{", 5u)
+    && n125 == 125 )
+  {
+    n125 = 0;
+    v3 = strtok(&Str1, "_");
+    v17 = *(_DWORD *)(v3 + 5);      // 跳过 "ACTF{" 5 字节
+    v19 = *(_DWORD *)(v3 + 5);
+    v4 = strtok(0, "_");  v13 = *(_DWORD *)v4;
+    v8 = strtok(0, "_");  *(_DWORD *)v15 = *(_DWORD *)v8;
+
+    if ( ((int (__cdecl *)(int *))unk_4051D8)(&v17) )   // 第一段 SMC 校验
+    {
+      v9 = BYTE2(v19) ^ HIBYTE(v20) ^ v19 ^ HIBYTE(v19) ^ BYTE1(v19) ^ v20;
+      for ( i = 256; i < 496; ++i ) byte_405018[i] ^= v9;  // 第二段 SMC
+      __asm { jmp eax }
+    }
+  }
+  sub_401020("Wrong\n");
+}
+```
+
+### 校验
+
+查表：​`table[input[i] ^ (0x83 + i)] == cmp[i]`​，​`cmp = {0x30,0x04,0x04,0x03,0x30,0x63}`。
+
+反查下标：
+
+```python
+memory = [... 272 字节 dump ...]
+cmp_data = [0x30, 0x04, 0x04, 0x03, 0x30, 0x63]
+mid = ''.join(chr(memory.index(cmp_data[i]) ^ (i + 0x83)) for i in range(6))
+print("ACTF{" + "yOu0y*_" + mid + "_5mcsM<}")
+```
+
+### 结构
+
+```text
+ACTF{ 第一段_第二段_第三段 }
+      yOu0y*  knowo3  5mcsM<
+```
+
+**FLAG**：​`ACTF{yOu0y*_knowo3_5mcsM<}`
+
+> 前缀以程序里的 ​`strncmp(buf, "ACTF{", 5)` 为准。

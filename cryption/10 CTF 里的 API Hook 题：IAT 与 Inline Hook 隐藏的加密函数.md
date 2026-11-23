@@ -1,7 +1,7 @@
 ---
 title: 10 CTF 里的 API Hook 题：IAT 与 Inline Hook 隐藏的加密函数
 date: 2026-11-15T22:05:43+08:00
-lastmod: 2026-11-15T22:10:31+08:00
+lastmod: 2026-11-20T22:03:45+08:00
 ---
 
 # 10 CTF 里的 API Hook 题：IAT 与 Inline Hook 隐藏的加密函数
@@ -328,3 +328,67 @@ FLAG：
 - [pe-sieve：检测进程内 hook 与注入](https://github.com/hasherezade/pe-sieve)
 
 0x03 / 0x04 的脚本合并成了可直接跑的版本：​`scripts/api_hook_trace.js`​。在 Windows 上 ​`frida -f challenge.exe -l api_hook_trace.js`，会同时打印权限修改、被 hook 的系统函数入口字节，以及 RWX 区域里的函数候选。
+
+## 配套题：自建 hook_crackme.exe
+
+**文件**：PE32（MinGW x64 编译），演示 inline hook 系统函数。
+
+### 结构
+
+1. main 表面逻辑：
+
+```c
+if (memcmp(buf, "deadbeef", 8) == 0)
+    puts("flag{...}");
+```
+
+2. 启动时 ​`install_hook()`：
+
+```c
+p = GetProcAddress(msvcrt, "memcmp");
+VirtualProtect(p, 12, PAGE_EXECUTE_READWRITE, &old);
+// 48 B8 <imm64> FF E0  = mov rax, hidden_check; jmp rax
+memcpy(p, patch, 12);
+FlushInstructionCache(GetCurrentProcess(), p, 12);
+```
+
+3. `hidden_check`​ 忽略原参数，比较内部密钥（​`^0x11`​ 混淆的 ​`"Zyg1sk!!"`）。
+4. 所以输入 ​`deadbeef`​ 失败，正确输入是 ​`Zyg1sk!!`。
+
+### 定位方法
+
+静态：
+
+```text
+导入表：VirtualProtect / GetProcAddress / FlushInstructionCache
+代码里搜 48 B8 ?? ?? ?? ?? ?? ?? ?? ?? FF E0
+```
+
+`48 B8` 后 8 字节小端即隐藏函数地址；跟过去看它还原的常量。
+
+动态（x64dbg）：
+
+```text
+bp VirtualProtect
+# rcx=memcmp 地址，r8=0x40(PAGE_EXECUTE_READWRITE)
+# 执行后看 memcmp 头 12 字节已变成 48 B8 ... FF E0
+# 在跳转目标下断，读比较的密钥
+```
+
+Frida：
+
+```javascript
+var p = Module.getExportByName("msvcrt.dll", "memcmp");
+console.log(hexdump(p, { length: 16 }));
+var target = p.add(2).readPointer();
+console.log("hidden =", target);
+Interceptor.attach(target, {
+  onEnter: function (a) { console.log(a[0].readUtf8String()); }
+});
+```
+
+### FLAG
+
+```text
+flag{1nl1n3_h00k_m3mcmp}
+```
